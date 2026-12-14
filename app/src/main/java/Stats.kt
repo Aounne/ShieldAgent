@@ -2,8 +2,9 @@ package com.shieldagent2
 
 /**
  * Contadores y registro de dominios consultados, con la app que los pidió.
- * Solo vive en memoria: nunca se escribe a disco ni sale del teléfono,
- * y se borra al desactivar ShieldAgent.
+ * El registro y los dominios viven solo en memoria: nunca se escriben a disco ni salen del teléfono,
+ * y se borran al desactivar ShieldAgent.
+ * Lo único que se conserva entre sesiones es el NÚMERO de anuncios bloqueados por día (ver History.kt).
  */
 object Stats {
     class Entry(val domain: String, val blocked: Boolean, val app: String)
@@ -22,7 +23,7 @@ object Stats {
 
     @Synchronized
     fun record(domain: String, blocked: Boolean, app: String) {
-        if (blocked) blockedCount++ else allowedCount++
+        if (blocked) { blockedCount++; History.add() } else allowedCount++
         appCounts.getOrPut(app) { IntArray(2) }[if (blocked) 0 else 1]++
         val doms = appDomains.getOrPut(app) { LinkedHashMap() }
         if (doms.containsKey(domain) || doms.size < MAX_DOMAINS_PER_APP) doms[domain] = (doms[domain] ?: 0) + 1

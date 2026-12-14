@@ -11,7 +11,10 @@ import java.net.URLEncoder
  * - Si las dos constantes de abajo no están configuradas, la opción no aparece en la app.
  */
 object Contributor {
+    /** Dirección de envío del formulario: https://docs.google.com/forms/d/e/<ID>/formResponse */
     const val FORM_URL = "https://docs.google.com/forms/d/e/1FAIpQLSclYvNjsEBudrWcM0-o7Yt6xOt4J8PB-Ivfo8M3aU-e5Tm-tg/formResponse"
+
+    /** Campo del formulario donde van los dominios (por ejemplo entry.123456789). */
     const val FIELD = "entry.1166358972"
 
     private const val CHUNK = 100   // dominios por envío; si hay más, se mandan varios envíos

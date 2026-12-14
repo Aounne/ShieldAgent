@@ -5,15 +5,15 @@ import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Lista de dominios = lista base (assets/blocklist.txt, solo lectura dentro del APK)
+ * Lista de dominios = lista base: la del APK (assets/blocklist.txt) o, si es más nueva, la descargada con "Actualizar lista"
  *                   + dominios guardados por el usuario (filesDir/mis_dominios.txt)
  *                   + bloqueos y permisos manuales pendientes (SharedPreferences privadas).
  * Todo se guarda únicamente en el teléfono.
  */
-class Blocklist private constructor(context: Context) {
+class Blocklist private constructor(private val context: Context) {
     private val prefs = context.getSharedPreferences("shield", Context.MODE_PRIVATE)
     private val savedFile = File(context.filesDir, "mis_dominios.txt")
-    private val listed: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    @Volatile private var listed: MutableSet<String> = ConcurrentHashMap.newKeySet()
     @Volatile private var allowed: Set<String> = prefs.getStringSet("allowed", emptySet())!!.toSet()
     @Volatile private var userBlocked: Set<String> = prefs.getStringSet("blocked", emptySet())!!.toSet()
 
@@ -25,33 +25,52 @@ class Blocklist private constructor(context: Context) {
     }
 
     init {
-        context.assets.open("blocklist.txt").bufferedReader().useLines { loadInto(it) }
-        if (savedFile.exists()) savedFile.bufferedReader().useLines { loadInto(it) }
+        listed = loadAll()
     }
 
-    private fun loadInto(lines: Sequence<String>) {
+    private fun loadAll(): MutableSet<String> {
+        val s: MutableSet<String> = ConcurrentHashMap.newKeySet()
+        val downloaded = ListUpdater.downloadedFile(context)
+        // La lista descargada es la lista completa: si es más nueva que la del APK, la reemplaza.
+        if (downloaded.exists() && prefs.getLong("listVersion", 0L) > ListUpdater.ASSET_LIST_VERSION) {
+            downloaded.bufferedReader().useLines { loadInto(s, it) }
+        } else {
+            context.assets.open("blocklist.txt").bufferedReader().useLines { loadInto(s, it) }
+        }
+        if (savedFile.exists()) savedFile.bufferedReader().useLines { loadInto(s, it) }
+        return s
+    }
+
+    /** Vuelve a leer todas las listas (después de descargar una nueva). Se puede llamar desde un hilo auxiliar. */
+    fun reload() {
+        listed = loadAll()
+    }
+
+    private fun loadInto(target: MutableSet<String>, lines: Sequence<String>) {
         lines.map { it.trim().lowercase() }
             .filter { it.isNotEmpty() && !it.startsWith("#") }
-            .forEach { listed.add(it) }
+            .forEach { target.add(it) }
     }
 
     /** Bloquea el dominio y sus subdominios (a.b.ads.com -> ads.com). La lista blanca gana. */
     fun isBlocked(domain: String): Boolean {
+        val l = listed
         var d = norm(domain)
         while (true) {
             if (d in allowed) return false
-            if (d in listed || d in userBlocked) return true
+            if (d in l || d in userBlocked) return true
             val dot = d.indexOf('.')
             if (dot < 0) return false
             d = d.substring(dot + 1)
         }
     }
 
-    /** ¿Ya está cubierto por la lista (base o guardada)? */
+    /** ¿Ya está cubierto por la lista (base, descargada o guardada)? */
     private fun inList(domain: String): Boolean {
+        val l = listed
         var d = norm(domain)
         while (true) {
-            if (d in listed) return true
+            if (d in l) return true
             val dot = d.indexOf('.')
             if (dot < 0) return false
             d = d.substring(dot + 1)

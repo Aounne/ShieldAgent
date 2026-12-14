@@ -9,6 +9,7 @@ import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.StateListDrawable
 import android.net.Uri
 import android.net.VpnService
 import android.os.Build
@@ -26,6 +27,7 @@ import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.LinearLayout
+import android.widget.PopupMenu
 import android.widget.ListView
 import android.widget.TextView
 import android.widget.Toast
@@ -71,13 +73,17 @@ class MainActivity : ComponentActivity() {
     companion object {
         /** Correo al que llegan los comentarios. CAMBIALO por el tuyo. */
         private const val FEEDBACK_EMAIL = "natanielfrias98@gmail.com"
+
+        /** Enlace público de tu Google Form de calificación (el que termina en /viewform). Si lo dejás así, el botón no aparece. */
+        private const val RATING_URL = "https://docs.google.com/forms/d/e/1FAIpQLSdr9fJm0_BdHKXZ4_X8BvneuBpHEWcEXDNwZE3JGRtDNCLi1Q/viewform"
+        /** Página del proyecto: "Acerca de ShieldAgent" lleva acá. */
+        private const val GITHUB_URL = "https://github.com/Aounne/ShieldAgent"
+        private fun ratingConfigured() = !RATING_URL.contains("TU_ID_DE_FORMULARIO")
     }
 
     private lateinit var root: LinearLayout
     private lateinit var title: TextView
-    private lateinit var sun: TextView
-    private lateinit var moon: TextView
-    private lateinit var tree: TextView
+    private lateinit var menuBtn: TextView
     private lateinit var search: EditText
     private lateinit var credit: TextView
     private lateinit var status: TextView
@@ -85,9 +91,10 @@ class MainActivity : ComponentActivity() {
     private lateinit var toggle: Button
     private lateinit var viewMode: Button
     private lateinit var list: ListView
-    private lateinit var feedback: Button
-    private lateinit var updateBtn: Button
-    private lateinit var autoCheck: CheckBox
+    private val isTv: Boolean by lazy {
+        (resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK) == Configuration.UI_MODE_TYPE_TELEVISION
+    }
+    private var listChecking = false
     private var checking = false
 
     private val prefs by lazy { getSharedPreferences("shield", MODE_PRIVATE) }
@@ -123,29 +130,29 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (Build.VERSION.SDK_INT >= 33) notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        History.init(this)
 
         // Tema guardado: 0 = seguir al sistema, 1 = claro, 2 = oscuro
         dark = when (prefs.getInt("theme", 0)) {
             1 -> false
             2 -> true
             else -> (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
-                Configuration.UI_MODE_NIGHT_YES
+                    Configuration.UI_MODE_NIGHT_YES
         }
 
         xmas = Seasonal.isDecember() && !prefs.getBoolean("xmasOff", false)
 
         title = TextView(this).apply { text = "ShieldAgent"; textSize = 22f; setTypeface(typeface, android.graphics.Typeface.BOLD) }
-        sun = TextView(this).apply { text = "☀️"; textSize = 20f; gravity = Gravity.CENTER; setPadding(dp(12), dp(6), dp(12), dp(6)) }
-        moon = TextView(this).apply { text = "🌙"; textSize = 20f; gravity = Gravity.CENTER; setPadding(dp(12), dp(6), dp(12), dp(6)) }
-        tree = TextView(this).apply {
-            text = "🎄"; textSize = 20f; gravity = Gravity.CENTER; setPadding(dp(12), dp(6), dp(12), dp(6))
-            visibility = if (Seasonal.isDecember()) View.VISIBLE else View.GONE
+        menuBtn = TextView(this).apply {
+            text = "⋮"; textSize = 26f; gravity = Gravity.CENTER
+            setPadding(dp(14), dp(2), dp(14), dp(2))
+            contentDescription = "Menú"
         }
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            addView(menuBtn)
             addView(title, LinearLayout.LayoutParams(0, -2, 1f))
-            addView(tree); addView(sun); addView(moon)
         }
 
         status = TextView(this).apply { textSize = 20f; gravity = Gravity.CENTER; setPadding(0, dp(12), 0, dp(4)) }
@@ -165,19 +172,6 @@ class MainActivity : ComponentActivity() {
         }
         list = ListView(this)
         credit = TextView(this).apply { text = "Desarrollado por NathLabs"; textSize = 12f; gravity = Gravity.CENTER }
-        feedback = Button(this).apply { text = "Comentarios" }
-        updateBtn = Button(this).apply { text = "Buscar actualización" }
-        autoCheck = CheckBox(this).apply {
-            text = "Buscar actualizaciones al abrir la app (usa internet)"
-            isChecked = prefs.getBoolean("autoCheck", false)
-            setOnCheckedChangeListener { _, c -> prefs.edit().putBoolean("autoCheck", c).apply() }
-        }
-        val footer = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            addView(updateBtn, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(4) })
-            addView(feedback, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(4) })
-        }
-
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(24), dp(16), dp(12))
@@ -185,8 +179,6 @@ class MainActivity : ComponentActivity() {
             addView(status); addView(counters)
             addView(toggle, rowParams()); addView(viewMode, rowParams()); addView(search, rowParams())
             addView(list, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(8) })
-            addView(footer, rowParams())
-            addView(autoCheck, rowParams())
             addView(credit, rowParams())
         }
         setContentView(root)
@@ -195,21 +187,15 @@ class MainActivity : ComponentActivity() {
         ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
             val bars = insets.getInsets(
                 WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or
-                    WindowInsetsCompat.Type.ime()          // sube el contenido cuando se abre el teclado
+                        WindowInsetsCompat.Type.ime()          // sube el contenido cuando se abre el teclado
             )
             v.setPadding(bars.left + dp(16), bars.top + dp(24), bars.right + dp(16), bars.bottom + dp(12))
             insets
         }
 
-        sun.setOnClickListener { setDark(false) }
-        moon.setOnClickListener { setDark(true) }
+        menuBtn.setOnClickListener { showMenu() }
         toggle.setOnClickListener {
             if (ShieldVpnService.isRunning) confirmStop() else requestStart()
-        }
-        tree.setOnClickListener {
-            xmas = !xmas
-            prefs.edit().putBoolean("xmasOff", !xmas).apply()
-            applyTheme(); render()
         }
         viewMode.setOnClickListener {
             if (selectedApp != null) selectedApp = null else byApp = !byApp
@@ -222,8 +208,6 @@ class MainActivity : ComponentActivity() {
                 else { isEnabled = false; onBackPressedDispatcher.onBackPressed() }
             }
         })
-        feedback.setOnClickListener { confirmFeedback() }
-        updateBtn.setOnClickListener { checkUpdates(silent = false) }
         list.setOnItemClickListener { _, _, pos, _ ->
             when {
                 selectedApp != null -> shownDomains.getOrNull(pos)?.let { toggleDomain(it.domain) }
@@ -241,7 +225,7 @@ class MainActivity : ComponentActivity() {
         }
 
         // Búsqueda automática (solo si el usuario la activó), como máximo una vez cada 24 h.
-        if (prefs.getBoolean("autoCheck", false) &&
+        if (BuildConfig.UPDATER && prefs.getBoolean("autoCheck", false) &&
             System.currentTimeMillis() - prefs.getLong("lastCheck", 0L) > 24L * 60 * 60 * 1000
         ) checkUpdates(silent = true)
     }
@@ -252,7 +236,7 @@ class MainActivity : ComponentActivity() {
         render()
     }
 
-    override fun onPause() { Stats.listener = null; super.onPause() }
+    override fun onPause() { Stats.listener = null; History.flush(); super.onPause() }
 
     // ---------------------------------------------------------------- tema
 
@@ -277,32 +261,41 @@ class MainActivity : ComponentActivity() {
         counters.setTextColor(p.subtle)
         styleButton(toggle, p.accent, p.onAccent)
         styleButton(viewMode, p.button, p.buttonText)
-        styleButton(feedback, p.button, p.buttonText)
-        styleButton(updateBtn, p.button, p.buttonText)
-        autoCheck.setTextColor(p.subtle)
-        autoCheck.buttonTintList = ColorStateList.valueOf(p.accent)
-        styleChip(tree, xmas)
-        styleChip(sun, !dark)
-        styleChip(moon, dark)
+        menuBtn.setTextColor(p.text)
+        styleChip(menuBtn, false)
         list.divider = ColorDrawable(p.divider)
+        list.selector = GradientDrawable().apply { setColor(Color.TRANSPARENT); setStroke(dp(3), p.accent); cornerRadius = dp(8).toFloat() }
         list.dividerHeight = 1
         val controller = WindowCompat.getInsetsController(window, root)
         controller.isAppearanceLightStatusBars = !dark
         controller.isAppearanceLightNavigationBars = !dark
     }
 
+    /** Fondo con borde de acento cuando el botón tiene el foco (control remoto de la TV, teclado). */
+    private fun focusable(normal: Int, selectedBorder: Boolean = false): StateListDrawable {
+        fun shape(border: Boolean) = GradientDrawable().apply {
+            setColor(normal); cornerRadius = dp(12).toFloat()
+            if (border) setStroke(dp(3), pal.accent)
+            else if (selectedBorder) setStroke(dp(2), pal.accent)
+        }
+        return StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_focused), shape(true))
+            addState(intArrayOf(android.R.attr.state_pressed), shape(true))
+            addState(intArrayOf(), shape(false))
+        }
+    }
+
     private fun styleButton(b: Button, bg: Int, fg: Int) {
-        b.background = GradientDrawable().apply { setColor(bg); cornerRadius = dp(12).toFloat() }
+        b.background = focusable(bg)
+        b.isFocusable = true
         b.setTextColor(fg)
         b.isAllCaps = false
     }
 
     /** El modo activo (sol, luna o árbol) se marca con un borde del color de acento. */
     private fun styleChip(v: TextView, selected: Boolean) {
-        v.background = GradientDrawable().apply {
-            cornerRadius = dp(12).toFloat()
-            if (selected) { setColor(pal.button); setStroke(dp(2), pal.accent) } else setColor(Color.TRANSPARENT)
-        }
+        v.isFocusable = true
+        v.background = focusable(if (selected) pal.button else Color.TRANSPARENT, selectedBorder = selected)
     }
 
     private fun builder() = AlertDialog.Builder(
@@ -313,14 +306,23 @@ class MainActivity : ComponentActivity() {
 
     // ---------------------------------------------------------- comentarios
 
+    /** Abre el formulario de calificación (1 a 5 estrellas) en el navegador. No se envía nada desde la app. */
+    private fun openRating() {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(RATING_URL)))
+        } catch (e: Exception) {
+            Toast.makeText(this, "No hay un navegador para abrir el formulario", Toast.LENGTH_LONG).show()
+        }
+    }
+
     /** Abre la app de correo del usuario con un borrador. Nada se envía solo. */
     private fun confirmFeedback() {
         builder()
             .setTitle("Enviar comentarios")
             .setMessage(
                 "Se abrirá tu app de correo con un borrador para que cuentes qué pasó o qué mejorarías. " +
-                    "Solo incluye la versión de ShieldAgent, la de Android y el modelo del teléfono. " +
-                    "No incluye tus dominios ni tus apps. Vos decidís si lo enviás."
+                        "Solo incluye la versión de ShieldAgent, la de Android y el modelo del teléfono. " +
+                        "No incluye tus dominios ni tus apps. Vos decidís si lo enviás."
             )
             .setPositiveButton("Continuar") { _, _ -> sendFeedback() }
             .setNegativeButton("Cancelar", null)
@@ -332,10 +334,10 @@ class MainActivity : ComponentActivity() {
             packageManager.getPackageInfo(packageName, 0).versionName ?: "?"
         } catch (e: Exception) { "?" }
         val body = "Contanos qué pasó o qué mejorarías:\n\n\n\n" +
-            "---- Datos técnicos (podés borrarlos) ----\n" +
-            "ShieldAgent: $version\n" +
-            "Android: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})\n" +
-            "Modelo: ${Build.MANUFACTURER} ${Build.MODEL}\n"
+                "---- Datos técnicos (podés borrarlos) ----\n" +
+                "ShieldAgent: $version\n" +
+                "Android: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})\n" +
+                "Modelo: ${Build.MANUFACTURER} ${Build.MODEL}\n"
         val intent = Intent(Intent.ACTION_SENDTO).apply {
             data = Uri.parse("mailto:")
             putExtra(Intent.EXTRA_EMAIL, arrayOf(FEEDBACK_EMAIL))
@@ -357,7 +359,7 @@ class MainActivity : ComponentActivity() {
         val pending = bl.pendingManual()
         if (pending.isEmpty()) { stopShield(); return }
         val preview = pending.take(15).joinToString("\n") +
-            if (pending.size > 15) "\n… y ${pending.size - 15} más" else ""
+                if (pending.size > 15) "\n… y ${pending.size - 15} más" else ""
         val dialog = builder()
             .setTitle("Guardar ${pending.size} dominios en la lista")
             .setMessage("Bloqueaste a mano estos dominios, que no están en la lista:\n\n$preview")
@@ -381,10 +383,10 @@ class MainActivity : ComponentActivity() {
             .setTitle("Compartir ${pending.size} dominios")
             .setMessage(
                 "Se enviarán TODOS los dominios que bloqueaste a mano a la lista comunitaria de NathLabs, " +
-                    "para que las próximas versiones ya los traigan y nadie tenga que bloquearlos uno por uno.\n\n" +
-                    "No se envía tu nombre, tu correo, tus apps ni ningún identificador. " +
-                    "Google, que aloja el formulario, puede ver tu dirección IP.\n\n" +
-                    "Además se guardan en tu teléfono."
+                        "para que las próximas versiones ya los traigan y nadie tenga que bloquearlos uno por uno.\n\n" +
+                        "No se envía tu nombre, tu correo, tus apps ni ningún identificador. " +
+                        "Google, que aloja el formulario, puede ver tu dirección IP.\n\n" +
+                        "Además se guardan en tu teléfono."
             )
             .setPositiveButton("Enviar y desactivar") { _, _ ->
                 val all = Contributor.clean(pending)
@@ -429,7 +431,7 @@ class MainActivity : ComponentActivity() {
             .setTitle(e.domain)
             .setMessage(
                 "Pedido por: ${e.app}\n\n" +
-                    if (blockedNow) "Está bloqueado. ¿Permitirlo?" else "Está permitido. ¿Bloquearlo?"
+                        if (blockedNow) "Está bloqueado. ¿Permitirlo?" else "Está permitido. ¿Bloquearlo?"
             )
             .setPositiveButton(if (blockedNow) "Permitir" else "Bloquear") { _, _ ->
                 if (blockedNow) {
@@ -483,7 +485,7 @@ class MainActivity : ComponentActivity() {
             .setTitle("Consejo para Samsung")
             .setMessage(
                 "Para que One UI no suspenda ShieldAgent en segundo plano, entrá a Ajustes > Batería > " +
-                    "Límites de uso en segundo plano y agregalo a \"Apps que nunca se suspenden\"."
+                        "Límites de uso en segundo plano y agregalo a \"Apps que nunca se suspenden\"."
             )
             .setPositiveButton("Abrir info de la app") { _, _ ->
                 try {
@@ -494,6 +496,211 @@ class MainActivity : ComponentActivity() {
             }
             .setNegativeButton("Ahora no", null)
             .show()
+    }
+
+    // ------------------------------------------------------------------ menú ⋮
+
+    private fun showMenu() {
+        val pm = PopupMenu(this, menuBtn)
+        val m = pm.menu
+        m.add(0, 1, 0, "🎨 Diseño")
+        m.add(0, 2, 1, "📊 Estadísticas")
+        m.add(0, 3, 2, "🔄 Actualizar lista de bloqueo")
+        m.add(0, 4, 3, "🔒 Cifrar consultas DNS (DoH)").apply {
+            isCheckable = true; isChecked = prefs.getBoolean("doh", Doh.DEFAULT)
+        }
+        // El actualizador de la app solo existe en la versión experimental (GitHub), no en la de Play.
+        if (BuildConfig.UPDATER) {
+            m.add(0, 5, 4, "⬆️ Buscar actualización")
+            m.add(0, 6, 5, "Buscar al abrir la app (usa internet)").apply {
+                isCheckable = true; isChecked = prefs.getBoolean("autoCheck", false)
+            }
+        }
+        m.add(0, 7, 6, "📖 Guía de uso")
+        if (ratingConfigured()) m.add(0, 8, 7, "⭐ Calificar")
+        m.add(0, 9, 8, "✉️ Comentarios")
+        m.add(0, 10, 9, "ℹ️ Acerca de ShieldAgent")
+        pm.setOnMenuItemClickListener { item ->
+            when (item.itemId) {
+                1 -> showDesign()
+                2 -> showHistory()
+                3 -> checkList()
+                4 -> {
+                    val on = !prefs.getBoolean("doh", Doh.DEFAULT)
+                    prefs.edit().putBoolean("doh", on).apply()
+                    Doh.enabled = on
+                    Toast.makeText(
+                        this,
+                        if (on) "DNS cifrado activado" else "DNS cifrado desactivado",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+                5 -> checkUpdates(silent = false)
+                6 -> {
+                    val on = !prefs.getBoolean("autoCheck", false)
+                    prefs.edit().putBoolean("autoCheck", on).apply()
+                }
+                7 -> showGuide()
+                8 -> openRating()
+                9 -> confirmFeedback()
+                10 -> showAbout()
+            }
+            true
+        }
+        pm.show()
+    }
+
+    private fun showDesign() {
+        val items = ArrayList<String>()
+        items.add("☀️ Claro")
+        items.add("🌙 Oscuro")
+        items.add("📱 Automático (como el sistema)")
+        if (Seasonal.isDecember()) {
+            items.add(if (xmas) "🎄 Tema navideño: activado (tocá para apagar)" else "🎄 Tema navideño: apagado (tocá para activar)")
+        }
+        builder()
+            .setTitle("Diseño")
+            .setItems(items.toTypedArray()) { _, which ->
+                when (which) {
+                    0 -> setDark(false)
+                    1 -> setDark(true)
+                    2 -> setAutoTheme()
+                    3 -> toggleXmas()
+                }
+            }
+            .setNegativeButton("Cerrar", null)
+            .show()
+    }
+
+    private fun setAutoTheme() {
+        prefs.edit().putInt("theme", 0).apply()
+        dark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        applyTheme(); render()
+    }
+
+    private fun toggleXmas() {
+        xmas = !xmas
+        prefs.edit().putBoolean("xmasOff", !xmas).apply()
+        applyTheme(); render()
+    }
+
+    private fun showGuide() {
+        val tv = TextView(this).apply {
+            setTextColor(pal.text)
+            textSize = 14f
+            setPadding(dp(20), dp(12), dp(20), dp(12))
+            text = "1. Tocá “Activar ShieldAgent” y aceptá el permiso de VPN. Es una VPN local: tu tráfico no pasa por ningún servidor nuestro.\n\n" +
+                    "2. Con la protección activa, la lista muestra cada dominio que piden tus apps: 🚫 bloqueado, ✅ permitido.\n\n" +
+                    "3. Tocá un dominio para bloquearlo o permitirlo. Si una app deja de funcionar, buscá su 🚫 más reciente y permitilo.\n\n" +
+                    "4. “Ver” alterna entre dominios y apps. En la vista por app, tocá una app para ver sus dominios y bloquear o permitir cada uno.\n\n" +
+                    "5. El cuadro de búsqueda filtra por nombre de app o por dominio.\n\n" +
+                    "6. Al desactivar, ShieldAgent te ofrece guardar lo que bloqueaste a mano y, si querés, compartirlo con la lista comunitaria (solo se envían los dominios).\n\n" +
+                    "7. En el menú ⋮ están las estadísticas, la actualización de la lista, el DNS cifrado y el diseño.\n\n" +
+                    "8. DNS cifrado (DoH): normalmente, cuando una app quiere conectarse, la pregunta “¿cuál es la dirección de este sitio?” viaja en texto plano. " +
+                    "Con DoH viaja cifrada hacia Cloudflare, así quien comparte tu red (wifi público, operador) no ve qué dominios pedís. " +
+                    "No te vuelve anónimo (Cloudflare sí ve las consultas) y no bloquea más anuncios; el bloqueo funciona igual. " +
+                    "Está apagado por defecto: actívalo en el menú ⋮ si usás redes ajenas. Si falla, ShieldAgent vuelve solo al DNS normal para no dejarte sin internet.\n\n" +
+                    "Si una app que ya estaba abierta sigue mostrando un anuncio recién bloqueado, cerrala y abrila de nuevo.\n" +
+                    "En Samsung y otras marcas, desactivá la optimización de batería para ShieldAgent: si no, el sistema puede apagar el filtro."
+        }
+        builder()
+            .setTitle("Guía de uso")
+            .setView(android.widget.ScrollView(this).apply { addView(tv) })
+            .setPositiveButton("Entendido", null)
+            .show()
+    }
+
+    private fun showAbout() {
+        val (_, name) = currentVersion()
+        builder()
+            .setTitle("Acerca de ShieldAgent")
+            .setMessage(
+                "ShieldAgent $name\n\n" +
+                        "Bloqueador de anuncios y rastreadores para Android, con la privacidad primero.\n\n" +
+                        "Desarrollado por NathLabs.\n" +
+                        "Código abierto bajo licencia GPL-3.0."
+            )
+            .setPositiveButton("Ver en GitHub") { _, _ ->
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(GITHUB_URL)))
+                } catch (e: Exception) {
+                    Toast.makeText(this, "No hay un navegador para abrir $GITHUB_URL", Toast.LENGTH_LONG).show()
+                }
+            }
+            .setNegativeButton("Cerrar", null)
+            .show()
+    }
+
+    // ------------------------------------------------------------ estadísticas
+
+    private fun showHistory() {
+        History.flush()
+        val tv = TextView(this).apply {
+            typeface = android.graphics.Typeface.MONOSPACE
+            textSize = 13f
+            setTextColor(pal.text)
+            setPadding(dp(20), dp(12), dp(20), dp(12))
+            text = if (History.isEmpty()) "Todavía no hay datos.\nActivá ShieldAgent y volvé en un rato." else History.report()
+        }
+        val scroll = android.widget.ScrollView(this).apply { addView(tv) }
+        builder()
+            .setTitle("Anuncios bloqueados")
+            .setView(scroll)
+            .setPositiveButton("Cerrar", null)
+            .setNeutralButton("Borrar historial") { _, _ -> confirmClearHistory() }
+            .show()
+    }
+
+    private fun confirmClearHistory() {
+        builder()
+            .setTitle("¿Borrar el historial?")
+            .setMessage("Se borran los totales por día, semana, mes y año de este teléfono. No se puede deshacer.")
+            .setPositiveButton("Borrar") { _, _ -> History.clear(); Toast.makeText(this, "Historial borrado", Toast.LENGTH_SHORT).show() }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    // ------------------------------------------------- actualizar solo la lista
+
+    private fun checkList() {
+        if (listChecking) return
+        listChecking = true
+        Toast.makeText(this, "Buscando lista nueva…", Toast.LENGTH_SHORT).show()
+        Thread {
+            val info = try { ListUpdater.fetchInfo() } catch (e: Exception) { null }
+            runOnUiThread {
+                listChecking = false
+                if (info == null) {
+                    Toast.makeText(this, "No se pudo buscar la lista. Revisá tu conexión.", Toast.LENGTH_LONG).show()
+                } else if (info.listVersion > ListUpdater.installedVersion(this)) {
+                    val n = if (info.domains > 0) " (${info.domains} dominios)" else ""
+                    builder()
+                        .setTitle("Lista nueva disponible")
+                        .setMessage("Hay una lista de bloqueo más reciente$n. Se descarga sin reinstalar la app y se verifica con SHA-256. Tus bloqueos manuales se conservan.")
+                        .setPositiveButton("Descargar") { _, _ -> downloadList(info) }
+                        .setNegativeButton("Más tarde", null)
+                        .show()
+                } else {
+                    Toast.makeText(this, "Ya tenés la lista más reciente", Toast.LENGTH_LONG).show()
+                }
+            }
+        }.start()
+    }
+
+    private fun downloadList(info: ListUpdater.Info) {
+        val dialog = builder().setTitle("Descargando lista").setMessage("Un momento…").setCancelable(false).show()
+        Thread {
+            try {
+                ListUpdater.download(this, info)
+                Blocklist.get(this).reload()
+                runOnUiThread { dialog.dismiss(); Toast.makeText(this, "Lista actualizada ✓", Toast.LENGTH_LONG).show() }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    dialog.dismiss()
+                    Toast.makeText(this, "No se pudo actualizar la lista: ${e.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }.start()
     }
 
     // -------------------------------------------------------- actualizaciones
@@ -530,7 +737,7 @@ class MainActivity : ComponentActivity() {
             .setTitle("Nueva versión ${info.versionName}")
             .setMessage(
                 (if (info.notes.isNotBlank()) info.notes + "\n\n" else "") +
-                    "Al instalar, Android cierra ShieldAgent: después tocá Activar de nuevo."
+                        "Al instalar, Android cierra ShieldAgent: después tocá Activar de nuevo."
             )
             .setPositiveButton("Actualizar ahora") { _, _ -> startUpdate(info) }
             .setNegativeButton("Más tarde", null)
@@ -543,7 +750,7 @@ class MainActivity : ComponentActivity() {
                 .setTitle("Permiso necesario")
                 .setMessage(
                     "Para instalar la actualización, Android necesita que permitas a ShieldAgent instalar apps. " +
-                        "Activalo en la pantalla que se abre y volvé a tocar Actualizar."
+                            "Activalo en la pantalla que se abre y volvé a tocar Actualizar."
                 )
                 .setPositiveButton("Abrir ajustes") { _, _ ->
                     try {
@@ -581,6 +788,7 @@ class MainActivity : ComponentActivity() {
             override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
                 val v = super.getView(position, convertView, parent) as TextView
                 v.setTextColor(pal.text)
+                if (isTv) v.textSize = 20f           // se lee desde el sillón
                 return v
             }
         }

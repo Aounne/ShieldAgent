@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Banner de 320x180 para el launcher de Android TV: escudo dorado sobre fondo negro mate. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="320dp"
+    android:height="180dp"
+    android:viewportWidth="320"
+    android:viewportHeight="180">
+    <path
+        android:fillColor="#111111"
+        android:pathData="M0,0h320v180h-320z" />
+    <group
+        android:scaleX="1.9"
+        android:scaleY="1.9"
+        android:translateX="57.4"
+        android:translateY="-12.6">
+        <path
+            android:fillColor="#D4AF37"
+            android:fillType="evenOdd"
+            android:strokeColor="#8F6B0A"
+            android:strokeWidth="1.5"
+            android:strokeLineJoin="round"
+            android:pathData="M54,22 L80,32 L80,54 C80,70 68,81 54,86 C40,81 28,70 28,54 L28,32 Z M40,54 L44,50 L51,57 L65,41 L69,45 L51,65 Z" />
+    </group>
+</vector>

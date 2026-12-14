@@ -13,17 +13,29 @@ android {
         applicationId = "com.shieldagent2"
         minSdk = 26
         targetSdk = 37
-        versionCode = 7
-        versionName = "0.7"
+        versionCode = 8
+        versionName = "0.8"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    flavorDimensions += "canal"
+    productFlavors {
+        create("experimental") {
+            dimension = "canal"
+            buildConfigField("boolean", "UPDATER", "true")
+        }
+        create("play") {
+            dimension = "canal"
+            applicationId = "com.nathlabs.shieldagent"
+            buildConfigField("boolean", "UPDATER", "false")
+        }
     }
 
     buildTypes {
         release {
             optimization {
-                enable = true
-                packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
+                enable = false
             }
         }
     }
@@ -33,6 +45,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 

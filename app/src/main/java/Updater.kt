@@ -18,7 +18,7 @@ import java.security.MessageDigest
  */
 object Updater {
     /** URL de tu version.json. CAMBIALA por la tuya (tiene que ser https). */
-    const val UPDATE_JSON_URL = "https://raw.githubusercontent.com/TU_USUARIO/TU_REPO/main/version.json"
+    const val UPDATE_JSON_URL = "https://raw.githubusercontent.com/Aounne/ShieldAgent/main/version.json."
 
     private const val MAX_APK_BYTES = 100L * 1024 * 1024
 

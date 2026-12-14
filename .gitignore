@@ -14,3 +14,10 @@
 *.jks
 *.keystore
 keystore.properties
+
+*.apk
+*.aab
+*.jks
+*.keystore
+app/release/
+app/experimental/

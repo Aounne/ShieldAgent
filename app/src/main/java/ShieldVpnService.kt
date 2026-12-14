@@ -35,7 +35,7 @@ class ShieldVpnService : VpnService() {
         private const val NOTIF_ID = 1
         private const val VIRTUAL_CLIENT = "10.111.222.1"
         private const val VIRTUAL_DNS = "10.111.222.2"
-        private const val UPSTREAM_DNS = "1.1.1.1"   // TODO: pasar a DoH/DoT
+        private const val UPSTREAM_DNS = "1.1.1.1"   // DNS normal (UDP). Con la opción DoH activada se usa Doh.kt
         /** true = si el usuario cierra la app desde recientes, se desactiva ShieldAgent. */
         private const val STOP_ON_TASK_REMOVED = true
 
@@ -61,6 +61,8 @@ class ShieldVpnService : VpnService() {
         if (active) return
         startInForeground()
         blocklist = Blocklist.get(this)
+        History.init(this)
+        Doh.enabled = getSharedPreferences("shield", MODE_PRIVATE).getBoolean("doh", Doh.DEFAULT)
 
         tun = Builder()
             .setSession("ShieldAgent")
@@ -135,7 +137,19 @@ class ShieldVpnService : VpnService() {
         }
     }
 
-    private fun forward(q: DnsQuery): ByteArray? = try {
+    /** Con DoH activado, la consulta viaja cifrada. Si falla, cae al DNS normal para no dejarte sin internet. */
+    private fun forward(q: DnsQuery): ByteArray? {
+        if (Doh.enabled) {
+            try {
+                return DnsPacket.wrap(q, Doh.query(q.dns))
+            } catch (e: Exception) {
+                Log.w("Shield", "DoH falló, uso DNS normal", e)
+            }
+        }
+        return forwardUdp(q)
+    }
+
+    private fun forwardUdp(q: DnsQuery): ByteArray? = try {
         DatagramSocket().use { s ->
             s.soTimeout = 3000
             s.send(DatagramPacket(q.dns, q.dns.size, InetAddress.getByName(UPSTREAM_DNS), 53))
@@ -154,6 +168,7 @@ class ShieldVpnService : VpnService() {
         tun = null
         pool?.shutdownNow(); pool = null
         reader?.interrupt(); reader = null
+        History.flush()                                         // el total diario sí se conserva
         Stats.clear()                                           // el registro no sobrevive a la sesión
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
@@ -161,7 +176,12 @@ class ShieldVpnService : VpnService() {
 
     override fun onRevoke() { stopShield() }                    // el usuario apagó la VPN desde Ajustes
     override fun onDestroy() { stopShield(); super.onDestroy() }
-    override fun onTaskRemoved(rootIntent: Intent?) { if (STOP_ON_TASK_REMOVED) stopShield() }
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        // En una TV el sistema limpia "recientes" por su cuenta y no es el usuario cerrando la app: no se apaga.
+        val tv = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_TYPE_MASK) ==
+            android.content.res.Configuration.UI_MODE_TYPE_TELEVISION
+        if (STOP_ON_TASK_REMOVED && !tv) stopShield()
+    }
 
     private fun startInForeground() {
         val nm = getSystemService(NotificationManager::class.java)
