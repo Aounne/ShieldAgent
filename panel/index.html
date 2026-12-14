@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Panel de ShieldAgent</title>
+<style>
+  :root {
+    --bg: #f6f6f3; --card: #ffffff; --text: #1d1d1b; --subtle: #66665f;
+    --line: #dcdcd4; --accent: #b8941f; --bar: #d4af37;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #111111; --card: #1b1b19; --text: #f1f1ef; --subtle: #a3a39b;
+      --line: #33332f; --accent: #d4af37; --bar: #d4af37;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 16px; background: var(--bg); color: var(--text); font: 16px/1.45 system-ui, sans-serif; }
+  main { max-width: 860px; margin: 0 auto; }
+  h1 { margin: 8px 0 4px; font-size: 26px; }
+  h2 { margin: 0 0 12px; font-size: 18px; }
+  p.sub { margin: 0 0 16px; color: var(--subtle); }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px; margin-bottom: 16px; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+  .tile { border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
+  .tile b { display: block; font-size: 28px; color: var(--accent); }
+  .tile span { color: var(--subtle); font-size: 14px; }
+  .row { display: grid; grid-template-columns: 150px 1fr 56px; align-items: center; gap: 8px; margin: 6px 0; font-size: 14px; }
+  .row .bar { height: 14px; background: var(--line); border-radius: 7px; overflow: hidden; }
+  .row .bar i { display: block; height: 100%; background: var(--bar); }
+  .row .num { text-align: right; font-variant-numeric: tabular-nums; }
+  input[type=text], input[type=file] { width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; }
+  button { padding: 8px 14px; border: 0; border-radius: 8px; background: var(--accent); color: #111; font: inherit; font-weight: 600; cursor: pointer; }
+  .line { display: flex; gap: 8px; margin-bottom: 12px; }
+  .note { color: var(--subtle); font-size: 13px; margin-top: 8px; }
+  .err { color: #c62828; }
+  ul.comments { margin: 0; padding: 0; list-style: none; }
+  ul.comments li { border-top: 1px solid var(--line); padding: 8px 0; font-size: 14px; }
+  ul.comments li small { color: var(--subtle); }
+  :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>🛡️ Panel de ShieldAgent</h1>
+  <p class="sub">Todo se calcula en tu navegador. Los archivos CSV que cargues no se suben a ningún lado.</p>
+
+  <section>
+    <h2>Descargas y estrellas (GitHub)</h2>
+    <form class="line">
+      <input type="text" name="repo" value="Aounne/ShieldAgent" aria-label="Repositorio usuario/nombre">
+      <button type="submit">Actualizar</button>
+    </form>
+    <div class="tiles">
+      <div class="tile"><b data-out="downloads">–</b><span>descargas totales del APK</span></div>
+      <div class="tile"><b data-out="stars">–</b><span>estrellas del repositorio</span></div>
+      <div class="tile"><b data-out="releases">–</b><span>versiones publicadas</span></div>
+    </div>
+    <h2 style="margin-top:16px">Descargas por versión</h2>
+    <div data-out="bars">Sin datos todavía.</div>
+    <p class="note" data-out="ghnote">Usa la API pública de GitHub: no necesita contraseña. Cuenta descargas del archivo, no instalaciones ni usuarios activos.</p>
+  </section>
+
+  <section>
+    <h2>Lista comunitaria</h2>
+    <p class="note" style="margin-top:0">En Google Forms: Respuestas → icono de hoja de cálculo → Descargar CSV. Cargalo acá.</p>
+    <input type="file" name="csvLista" accept=".csv,text/csv" aria-label="CSV de la lista comunitaria">
+    <div class="tiles" style="margin-top:12px">
+      <div class="tile"><b data-out="envios">–</b><span>envíos recibidos</span></div>
+      <div class="tile"><b data-out="unicos">–</b><span>dominios distintos</span></div>
+    </div>
+    <h2 style="margin-top:16px">Dominios más enviados</h2>
+    <div data-out="topDominios">Sin datos todavía.</div>
+  </section>
+
+  <section>
+    <h2>Calificaciones</h2>
+    <p class="note" style="margin-top:0">Mismo procedimiento con el formulario de calificación (estrellas 1 a 5 y comentario).</p>
+    <input type="file" name="csvRating" accept=".csv,text/csv" aria-label="CSV de calificaciones">
+    <div class="tiles" style="margin-top:12px">
+      <div class="tile"><b data-out="promedio">–</b><span>puntuación promedio (de 5)</span></div>
+      <div class="tile"><b data-out="votos">–</b><span>calificaciones</span></div>
+    </div>
+    <div data-out="distribucion" style="margin-top:12px"></div>
+    <h2 style="margin-top:16px">Comentarios recientes</h2>
+    <ul class="comments" data-out="comentarios"><li>Sin datos todavía.</li></ul>
+  </section>
+</main>
+
+<script>
+  var $ = function (s) { return document.querySelector(s); };
+  var out = function (name) { return document.querySelector('[data-out="' + name + '"]'); };
+  var fmt = function (n) { return Number(n).toLocaleString('es-UY'); };
+
+  function esc(t) {
+    return String(t).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
+  function bars(rows, max, labelFn) {
+    if (!rows.length) return 'Sin datos todavía.';
+    return rows.map(function (r) {
+      var pct = max > 0 ? Math.round(r.value * 100 / max) : 0;
+      return '<div class="row"><span>' + esc(labelFn(r)) + '</span>' +
+        '<span class="bar"><i style="width:' + pct + '%"></i></span>' +
+        '<span class="num">' + fmt(r.value) + '</span></div>';
+    }).join('');
+  }
+
+  // ---------- GitHub
+  function cargarGithub(repo) {
+    var note = out('ghnote');
+    note.classList.remove('err');
+    Promise.all([
+      fetch('https://api.github.com/repos/' + repo).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }),
+      fetch('https://api.github.com/repos/' + repo + '/releases?per_page=100').then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+    ]).then(function (res) {
+      var info = res[0], rels = res[1];
+      var rows = rels.map(function (rel) {
+        var n = (rel.assets || []).reduce(function (a, x) { return a + (x.download_count || 0); }, 0);
+        return { tag: rel.tag_name, value: n };
+      });
+      var total = rows.reduce(function (a, r) { return a + r.value; }, 0);
+      var max = rows.reduce(function (a, r) { return Math.max(a, r.value); }, 0);
+      out('downloads').textContent = fmt(total);
+      out('stars').textContent = fmt(info.stargazers_count || 0);
+      out('releases').textContent = fmt(rows.length);
+      out('bars').innerHTML = bars(rows, max, function (r) { return r.tag; });
+      try { localStorage.setItem('shieldRepo', repo); } catch (e) { /* sin almacenamiento */ }
+    }).catch(function (e) {
+      note.classList.add('err');
+      note.textContent = 'No se pudo leer GitHub (' + e.message + '). Revisá el nombre usuario/repositorio y que sea público.';
+    });
+  }
+
+  // ---------- CSV
+  function parseCsv(text) {
+    var rows = [], row = [], cell = '', inQ = false, i, c;
+    text = text.replace(/^﻿/, '');
+    for (i = 0; i < text.length; i++) {
+      c = text[i];
+      if (inQ) {
+        if (c === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else { inQ = false; } }
+        else { cell += c; }
+      } else if (c === '"') { inQ = true; }
+      else if (c === ',') { row.push(cell); cell = ''; }
+      else if (c === '\n' || c === '\r') {
+        if (c === '\r' && text[i + 1] === '\n') i++;
+        row.push(cell); cell = '';
+        if (row.length > 1 || row[0] !== '') rows.push(row);
+        row = [];
+      } else { cell += c; }
+    }
+    if (cell !== '' || row.length) { row.push(cell); rows.push(row); }
+    return rows;
+  }
+
+  function leerArchivo(input, cb) {
+    var f = input.files && input.files[0];
+    if (!f) return;
+    var rd = new FileReader();
+    rd.onload = function () { cb(parseCsv(String(rd.result))); };
+    rd.readAsText(f, 'utf-8');
+  }
+
+  var DOMINIO = /^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
+
+  function procesarLista(rows) {
+    var datos = rows.slice(1);                         // la primera fila son los títulos
+    var porDominio = {};
+    datos.forEach(function (r) {
+      var vistos = {};
+      (r[1] || '').split(/[\s,;]+/).forEach(function (d) {
+        d = d.trim().toLowerCase();
+        if (DOMINIO.test(d) && !vistos[d]) { vistos[d] = 1; porDominio[d] = (porDominio[d] || 0) + 1; }
+      });
+    });
+    var lista = Object.keys(porDominio).map(function (d) { return { dom: d, value: porDominio[d] }; })
+      .sort(function (a, b) { return b.value - a.value || (a.dom < b.dom ? -1 : 1); });
+    out('envios').textContent = fmt(datos.length);
+    out('unicos').textContent = fmt(lista.length);
+    var top = lista.slice(0, 10);
+    out('topDominios').innerHTML = bars(top, top.length ? top[0].value : 0, function (r) { return r.dom; });
+  }
+
+  // Acepta "5", "5 ESTRELLAS", "1 ESTRELLA", "★★★★★ 4"... y devuelve la nota de 1 a 5 (0 si no es una nota)
+  function nota(v) {
+    var m = /^\s*([1-5])(?!\d)/.exec(String(v === undefined ? '' : v));
+    return m ? parseInt(m[1], 10) : 0;
+  }
+
+  function procesarRating(rows) {
+    var datos = rows.slice(1);
+    if (!datos.length) { out('votos').textContent = '0'; return; }
+    var cols = rows[0].length, colNota = -1, c;
+    for (c = 1; c < cols; c++) {                       // la columna de nota: todos sus valores son 1 a 5
+      var ok = datos.every(function (r) { return r[c] === undefined || r[c] === '' || nota(r[c]) > 0; });
+      if (ok && datos.some(function (r) { return nota(r[c]) > 0; })) { colNota = c; break; }
+    }
+    if (colNota < 0) { out('promedio').textContent = '–'; out('votos').textContent = '?'; out('distribucion').textContent = 'No encontré una columna con notas de 1 a 5 (por ejemplo "5 ESTRELLAS").'; return; }
+    var colTexto = -1;
+    for (c = 1; c < cols; c++) { if (c !== colNota) { colTexto = c; break; } }
+    var cuenta = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 }, suma = 0, n = 0;
+    datos.forEach(function (r) {
+      var v = nota(r[colNota]);
+      if (v >= 1) { cuenta[v]++; suma += v; n++; }
+    });
+    out('promedio').textContent = n ? (suma / n).toFixed(2).replace('.', ',') : '–';
+    out('votos').textContent = fmt(n);
+    var filas = [5, 4, 3, 2, 1].map(function (k) { return { k: k, value: cuenta[k] }; });
+    var max = filas.reduce(function (a, r) { return Math.max(a, r.value); }, 0);
+    out('distribucion').innerHTML = bars(filas, max, function (r) { return '★'.repeat(r.k); });
+    var com = datos.slice().reverse().filter(function (r) { return colTexto >= 0 && (r[colTexto] || '').trim() !== ''; }).slice(0, 10);
+    out('comentarios').innerHTML = com.length ? com.map(function (r) {
+      return '<li>' + '★'.repeat(nota(r[colNota])) + ' ' + esc(r[colTexto]) + '<br><small>' + esc(r[0] || '') + '</small></li>';
+    }).join('') : '<li>Sin comentarios escritos.</li>';
+  }
+
+  // ---------- eventos
+  $('form').addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    var repo = $('input[name="repo"]').value.trim();
+    if (/^[\w.-]+\/[\w.-]+$/.test(repo)) cargarGithub(repo);
+  });
+  $('input[name="csvLista"]').addEventListener('change', function (ev) { leerArchivo(ev.target, procesarLista); });
+  $('input[name="csvRating"]').addEventListener('change', function (ev) { leerArchivo(ev.target, procesarRating); });
+
+  (function inicio() {
+    var repo = 'Aounne/ShieldAgent';
+    try { repo = localStorage.getItem('shieldRepo') || repo; } catch (e) { /* sin almacenamiento */ }
+    $('input[name="repo"]').value = repo;
+    cargarGithub(repo);
+  })();
+</script>
+</body>
+</html>
